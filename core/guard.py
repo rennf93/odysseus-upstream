@@ -13,15 +13,14 @@ Contract:
 - Odysseus already owns security headers, CORS, auth, outbound SSRF validation,
   secret redaction, owner-scope, and upload size caps. The perimeter disables
   its overlapping subsystems (headers/CORS) and augments the rest.
-- It ships in ``passive_mode`` (log-only) until an operator reviews the JSON
-  logs and sets ``ODYSSEUS_GUARD_PASSIVE=false``. This mirrors Odysseus's stance
+- It ships in ``passive_mode`` (log-only) until an operator reviews the guard
+  WARNING lines in the app log and sets ``ODYSSEUS_GUARD_PASSIVE=false``. This mirrors Odysseus's stance
   of wrapping untrusted content rather than rejecting it (src/prompt_security.py).
 
-Content inspection is done by a single global ``custom_request_check`` rather
-than per-route decorators, because fastapi-guard 7.2.0 resolves per-route
-decorator config by exact path and therefore cannot attach it to FastAPI
-path-parameter routes (e.g. ``/api/memory/{id}``). The global hook runs on every
-request, so it covers parameterised routes too. It only ever logs.
+Content inspection is done by a single global ``custom_request_check`` so it
+covers every route, including path-parameter ones (e.g. ``/api/memory/{id}``),
+without a decorator on each. It only ever logs. The per-route decorators in
+core/guard_deco.py add tighter, per-surface controls on top of it.
 """
 
 from __future__ import annotations
@@ -189,8 +188,21 @@ guard_deco = None
 
 
 if GUARD_ENABLED:
-    from guard import SecurityConfig, SecurityDecorator
+    from guard import SecurityConfig, SecurityDecorator, SecurityMiddleware
     from guard_core.models import ThreatBanConfig
+
+    class GuardMiddleware(SecurityMiddleware):
+        """SecurityMiddleware that logs through Odysseus's handlers only.
+
+        guard-core attaches its own console handler to the ``guard_core`` logger
+        and still propagates to the root logger, so every event would otherwise
+        print twice, and only the propagated copy reaches Odysseus's log file.
+        """
+
+        def __init__(self, app, *, config) -> None:
+            super().__init__(app, config=config)
+            for handler in self.logger.handlers[:]:
+                self.logger.removeHandler(handler)
 
     _passive = _passive_mode()
     _proxies = _env_list("ODYSSEUS_GUARD_TRUSTED_PROXIES")
@@ -284,7 +296,6 @@ if GUARD_ENABLED:
             "cms_probing": ThreatBanConfig(threshold=3, duration=86400),
         },
         custom_request_check=_global_content_scan,
-        log_format="json",
         log_suspicious_level="WARNING",
         log_request_level=None,
         emergency_mode=_emergency_mode(),

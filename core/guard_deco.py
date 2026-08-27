@@ -5,11 +5,9 @@ not the perimeter is enabled: when ``ODYSSEUS_GUARD_ENABLED`` is off,
 ``core.guard.guard_deco`` is ``None`` and every symbol below returns the
 undecorated function unchanged.
 
-These per-route decorators require fastapi-guard >= 7.2.2, whose route resolver
-descends into include_router wrappers; on older versions they silently no-op on
-Odysseus's routes (all registered via include_router). The broad perimeter lives
-in the global config (core/guard.py) regardless; these decorators add tighter,
-per-surface controls on top.
+The broad perimeter lives in the global config (core/guard.py); these decorators
+add tighter, per-surface controls on top, and fastapi-guard resolves them on
+routes registered via include_router, path parameters included.
 """
 
 from __future__ import annotations

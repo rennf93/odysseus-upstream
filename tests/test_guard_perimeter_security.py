@@ -1,11 +1,9 @@
 """Behavioural tests for the optional guard-core perimeter (core/guard.py).
 
-The perimeter is delivered entirely through global config: an outermost
-SecurityMiddleware, a global path-aware log-only content scanner
+The broad perimeter is delivered through global config: an outermost
+GuardMiddleware, a global path-aware log-only content scanner
 (``custom_request_check``), path-keyed ``endpoint_rate_limits``, the WAF, and
-honeypots. It does NOT rely on per-route decorators, because fastapi-guard 7.2.0
-resolves per-route config by exact path and so cannot attach it to routes
-registered via ``include_router`` (which is how every Odysseus route is added).
+honeypots. Per-route decorators (core/guard_deco.py) add tighter controls on top.
 
 Two groups:
 - In-process: the content-scan helpers and the global scanner, which are defined
@@ -144,7 +142,7 @@ def test_enabled_passive_config_fails_open_and_defers_headers_and_cors():
         assert cfg.enable_cors is False
         assert cfg.enforce_https is False
         assert cfg.security_headers == {"enabled": False}
-        assert cfg.trusted_proxies == []
+        assert not cfg.trusted_proxies
         assert cfg.enable_agent is False
         assert cfg.custom_request_check is g._global_content_scan
         assert "/api/admin/wipe" not in cfg.endpoint_rate_limits
@@ -180,7 +178,6 @@ def test_endpoint_rate_limit_blocks_include_router_route_in_active_mode():
         """
         from fastapi import FastAPI, APIRouter, Request
         from starlette.testclient import TestClient
-        from guard import SecurityMiddleware
         import core.guard as g
 
         router = APIRouter()
@@ -190,7 +187,7 @@ def test_endpoint_rate_limit_blocks_include_router_route_in_active_mode():
             return {"ok": True}
 
         app = FastAPI()
-        app.add_middleware(SecurityMiddleware, config=g.security_config)
+        app.add_middleware(g.GuardMiddleware, config=g.security_config)
         app.state.guard_decorator = g.guard_deco
         app.include_router(router)
 
@@ -213,7 +210,6 @@ def test_passive_mode_never_blocks_even_over_endpoint_ceiling():
         """
         from fastapi import FastAPI, APIRouter, Request
         from starlette.testclient import TestClient
-        from guard import SecurityMiddleware
         import core.guard as g
 
         router = APIRouter()
@@ -223,7 +219,7 @@ def test_passive_mode_never_blocks_even_over_endpoint_ceiling():
             return {"ok": True}
 
         app = FastAPI()
-        app.add_middleware(SecurityMiddleware, config=g.security_config)
+        app.add_middleware(g.GuardMiddleware, config=g.security_config)
         app.state.guard_decorator = g.guard_deco
         app.include_router(router)
 
@@ -245,7 +241,6 @@ def test_waf_blocks_sqli_globally_when_active():
         """
         from fastapi import FastAPI, APIRouter, Request
         from starlette.testclient import TestClient
-        from guard import SecurityMiddleware
         import core.guard as g
 
         router = APIRouter()
@@ -255,7 +250,7 @@ def test_waf_blocks_sqli_globally_when_active():
             return {"ok": True}
 
         app = FastAPI()
-        app.add_middleware(SecurityMiddleware, config=g.security_config)
+        app.add_middleware(g.GuardMiddleware, config=g.security_config)
         app.state.guard_decorator = g.guard_deco
         app.include_router(router)
 
